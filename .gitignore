@@ -1,10 +1,10 @@
-# ===== 大文件：数据集 / 权重 / 向量索引（绝不进 Git）=====
-data/
-models/
-runs/
-logs/
-bench_results/
-outputs/
+# ===== 大文件：数据集 / 权重 / 向量索引（只忽略仓库根目录下的，不碰 src/）=====
+/data/
+/models/
+/runs/
+/logs/
+/bench_results/
+/outputs/
 *.pt
 *.pth
 *.onnx
