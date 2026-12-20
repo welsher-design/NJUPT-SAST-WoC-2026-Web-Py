@@ -2,7 +2,7 @@
 # 报告中的所有数字必须能对应到这里的某个快照（可复现要求）。
 seed: 42
 data:
-  root: ./data/Product10k
+  root: data
   img_size: 224
   batch_size: 256
   num_workers: 8
