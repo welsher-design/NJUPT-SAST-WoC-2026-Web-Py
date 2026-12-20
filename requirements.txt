@@ -1,0 +1,27 @@
+# ===== 核心 =====
+torch>=2.0
+torchvision
+numpy
+pandas
+Pillow
+opencv-python-headless
+tqdm
+pyyaml
+scikit-learn
+matplotlib
+
+# ===== 向量检索 =====
+# GPU 训练机可装 faiss-gpu（pip install faiss-gpu-cu12，需与 CUDA 版本匹配）
+faiss-cpu
+
+# ===== 服务 =====
+fastapi
+uvicorn[standard]
+python-multipart
+
+# ===== 推理优化（阶段4）=====
+onnx
+onnxruntime            # GPU: onnxruntime-gpu
+
+# ===== 压测与 profile =====
+locust

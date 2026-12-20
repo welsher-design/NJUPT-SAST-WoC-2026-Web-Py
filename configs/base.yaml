@@ -1,0 +1,27 @@
+# 基线实验超参数。每次实验前拷贝一份到 configs/experiments/<name>.yaml 留档，
+# 报告中的所有数字必须能对应到这里的某个快照（可复现要求）。
+seed: 42
+data:
+  root: ./data/Product10k
+  img_size: 224
+  batch_size: 256
+  num_workers: 8
+model:
+  backbone: resnet18        # resnet18 | mobilenetv3_small
+  pretrained: true
+  embed_dim: 512
+loss:
+  name: arcface
+  s: 30.0
+  m: 0.50
+train:
+  epochs: 30
+  optimizer: sgd
+  lr: 0.1
+  momentum: 0.9
+  weight_decay: 5.0e-4
+  scheduler: cosine
+  warmup_epochs: 2
+eval:
+  recall_k: [1, 5, 10]
+  val_ratio: 0.1
