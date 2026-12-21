@@ -1,0 +1,12 @@
+.git
+.gitignore
+data
+runs
+models
+docs
+scripts
+.venv
+venv
+__pycache__
+*.pyc
+*.md

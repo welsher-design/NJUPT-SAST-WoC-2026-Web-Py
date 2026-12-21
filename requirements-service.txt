@@ -1,0 +1,11 @@
+# 服务容器最小依赖（torch 走 CPU 源，镜像体积可控）
+--extra-index-url https://download.pytorch.org/whl/cpu
+torch
+torchvision
+numpy
+pillow
+pyyaml
+faiss-cpu
+fastapi
+uvicorn[standard]
+python-multipart

@@ -1,0 +1,20 @@
+# 前置条件：先在宿主机跑一次 scripts/build_index.py（产物在 models/，此处只读挂载）
+services:
+  retrieval:
+    build: .
+    image: product-retrieval:baseline
+    ports:
+      - "8000:8000"
+    environment:
+      CKPT_PATH: /app/models/best.pt
+      INDEX_PATH: /app/models/gallery_full.faiss
+      SKU_MAP_PATH: /app/models/gallery_full_skus.npy
+    volumes:
+      - ./models:/app/models:ro
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request;urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=3)"]
+      interval: 30s
+      timeout: 5s
+      retries: 5
+      start_period: 90s
+    restart: unless-stopped
