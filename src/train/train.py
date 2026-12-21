@@ -12,6 +12,7 @@
 
 复现性约定：固定 seed；checkpoint 内保存 sku_to_idx 与完整配置快照，
 推理侧必须用 checkpoint 里的映射，不得重新构建。
+训练中断后可用 --resume 从 models/last.pt 续训（含优化器与调度器状态）。
 """
 import argparse
 import math
@@ -102,14 +103,19 @@ def main():
     ap.add_argument("--num-workers", type=int, default=None)
     ap.add_argument("--limit-train", type=int, default=None, help="冒烟：限制训练样本数")
     ap.add_argument("--limit-val", type=int, default=None, help="冒烟：限制验证样本数")
+    ap.add_argument("--resume", action="store_true", help="从 models/last.pt 断点续训")
     ap.add_argument("--no-amp", action="store_true", help="禁用 bf16 混合精度（诊断用）")
+    ap.add_argument("--eval-every", type=int, default=1,
+                    help="每 N 个 epoch 做一次 val 检索评测（数据管线慢的机器建议 3）")
     args = ap.parse_args()
 
     cfg = load_config(Path(args.config))
     seed = cfg.get("seed", 42)
     set_seed(seed)
     device = "cuda" if torch.cuda.is_available() else "cpu"
-    use_amp = device == "cuda"
+    use_amp = device == "cuda" and not args.no_amp
+    if device == "cuda":
+        torch.backends.cudnn.benchmark = True   # 固定输入尺寸下自动选最快卷积实现
 
     img_size = args.img_size or cfg["data"]["img_size"]
     batch_size = args.batch_size or cfg["data"]["batch_size"]
@@ -175,18 +181,50 @@ def main():
         f"classes={train_set.num_classes}")
 
     best_r1 = -1.0
-    for e in range(1, epochs + 1):
+    start_epoch = 1
+    if args.resume and (models_dir / "last.pt").exists():
+        ckpt = torch.load(models_dir / "last.pt", map_location=device, weights_only=False)
+        try:
+            net.load_state_dict(ckpt["model"])
+            optimizer.load_state_dict(ckpt["optimizer"])
+            sched.load_state_dict(ckpt["sched"])
+        except RuntimeError as e:
+            raise SystemExit(
+                "[resume] checkpoint 与当前配置不匹配（可能是旧的小样本冒烟存档）。\n"
+                "请删除 models/last.pt 后不带 --resume 重新运行。\n原始错误: " + str(e))
+        best_r1 = ckpt.get("best_r1", -1.0)
+        start_epoch = ckpt["epoch"] + 1
+        log(f"[resume] 从 epoch {start_epoch}/{epochs} 续训 (best R@1={best_r1:.4f})")
+    elif args.resume:
+        log("[resume] 未找到 models/last.pt，从头开始训练")
+
+    for e in range(start_epoch, epochs + 1):
         t0 = time.time()
         loss, acc = train_one_epoch(net, loader, optimizer, device, use_amp)
         sched.step()
-        metrics = recall_at_k(net, gallery_eval_set, val_set, device, batch_size, num_workers)
-        msg = (f"[epoch {e}/{epochs}] loss={loss:.4f} acc={acc:.4f} lr={sched.get_last_lr()[0]:.4f} "
-               + " ".join(f"{k}={v:.4f}" for k, v in metrics.items())
-               + f" time={time.time() - t0:.0f}s")
+        train_time = time.time() - t0
+        # 评测每 N 个 epoch 做一次（最后一个 epoch 强制评测），其余只训练
+        metrics = None
+        eval_time = 0.0
+        if e % args.eval_every == 0 or e == epochs:
+            t1 = time.time()
+            metrics = recall_at_k(net, gallery_eval_set, val_set, device, batch_size, num_workers)
+            eval_time = time.time() - t1
+            msg = (f"[epoch {e}/{epochs}] loss={loss:.4f} acc={acc:.4f} lr={sched.get_last_lr()[0]:.4f} "
+                   + " ".join(f"{k}={v:.4f}" for k, v in metrics.items())
+                   + f" time={train_time:.0f}s+eval{eval_time:.0f}s")
+        else:
+            msg = (f"[epoch {e}/{epochs}] loss={loss:.4f} acc={acc:.4f} lr={sched.get_last_lr()[0]:.4f} "
+                   + f" time={train_time:.0f}s (未评测, 每{args.eval_every}个epoch评测一次)")
         log(msg)
+        # 原子写入：先写临时文件再替换，防止崩溃时写一半的 last.pt 损坏
+        tmp = models_dir / "last.pt.tmp"
         torch.save({"model": net.state_dict(), "sku_to_idx": train_set.sku_to_idx,
-                    "config": cfg, "epoch": e, "val": metrics}, models_dir / "last.pt")
-        if metrics["R@1"] > best_r1:
+                    "config": cfg, "epoch": e, "val": metrics,
+                    "optimizer": optimizer.state_dict(), "sched": sched.state_dict(),
+                    "best_r1": best_r1}, tmp)
+        tmp.replace(models_dir / "last.pt")
+        if metrics and metrics["R@1"] > best_r1:
             best_r1 = metrics["R@1"]
             torch.save({"model": net.state_dict(), "sku_to_idx": train_set.sku_to_idx,
                         "config": cfg, "epoch": e, "val": metrics}, models_dir / "best.pt")
